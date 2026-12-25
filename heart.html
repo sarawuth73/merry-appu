@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>หัวใจของแอปปู้ว 💗</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  body{cursor:grab}
+  body:active{cursor:grabbing}
+  .msg{position:fixed;left:50%;bottom:clamp(110px,16vh,160px);transform:translateX(-50%);z-index:11;text-align:center;width:92vw;pointer-events:none}
+  .msg .big{font-size:clamp(30px,7vw,60px);font-weight:700;
+    background:linear-gradient(90deg,#ffd6e6,#ff7eab,#ffd6e6);background-size:200% 100%;
+    -webkit-background-clip:text;background-clip:text;color:transparent;animation:flow 4s linear infinite;
+    filter:drop-shadow(0 0 18px rgba(255,120,180,.6))}
+  @keyframes flow{to{background-position:-200% 0}}
+  .msg .line{font-size:clamp(15px,2.4vw,19px);margin-top:6px;opacity:.92}
+  .end{position:fixed;top:50%;right:26px;transform:translateY(-50%);z-index:12;display:flex;flex-direction:column;gap:10px}
+  @media (max-width:600px){.end{top:auto;bottom:clamp(60px,9vh,80px);right:50%;transform:translateX(50%);flex-direction:row}
+    .msg{bottom:clamp(140px,22vh,200px)}}
+  .song-tag{position:fixed;top:72px;right:22px;z-index:11;font:12px ui-monospace,Consolas,monospace;color:#d99ab8;pointer-events:none;text-shadow:0 0 8px rgba(255,120,180,.5)}
+  @media (max-width:600px){.song-tag{top:62px;right:auto;left:14px;font-size:11px}}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="chapter"><b>บทที่ 8</b> · หัวใจดวงนี้</div>
+<div class="song-tag">♪ <span id="song">แตะจอเพื่อเปิดเพลง</span></div>
+
+<div class="msg">
+  <div class="big fade-up d1">แอปปู้ว 💗</div>
+  <div class="line fade-up d2">หัวใจดวงนี้เต้นแรงทุกครั้งที่นึกถึง</div>
+  <div class="line fade-up d3">ลากเพื่อหมุน · แตะเพื่อให้มันระเบิดความคิดถึง</div>
+</div>
+
+<div class="end fade-up d4">
+  <button class="btn ghost" data-go="index.html">เริ่มใหม่อีกรอบ 🔁</button>
+</div>
+
+<script src="assets/app.js"></script>
+<script src="assets/bgm.js"></script>
+<script>
+setupPage();
+
+const cv = document.getElementById('stage');
+let ctx, W, H;
+const sprites = [
+  makeGlow('rgba(255,90,150,1)', 32),
+  makeGlow('rgba(255,140,190,1)', 32),
+  makeGlow('rgba(255,200,225,1)', 32),
+  makeGlow('rgba(230,90,200,1)', 32)
+];
+const bigGlow = makeGlow('rgba(255,80,150,1)', 256);
+const dustGlow = makeGlow('rgba(255,210,235,1)', 24);
+
+// ----- build 3D heart point cloud -----
+const N = innerWidth < 600 ? 2200 : 3800;
+const pts = [];
+function heart2D(t) {
+  return [16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))];
+}
+for (let i = 0; i < N; i++) {
+  const t = rand(0, Math.PI * 2);
+  const shell = Math.random() < .55;               // more points on the surface = crisper outline
+  const s = shell ? rand(.92, 1) : Math.cbrt(Math.random());
+  const [hx, hy] = heart2D(t);
+  const depth = Math.sqrt(Math.max(0, 1 - s * s)) * 7 + (shell ? rand(0, 2.2) : 0);
+  const z = (Math.random() * 2 - 1) * (shell ? 2.4 : depth + 1.5);
+  const x = hx * s, y = hy * s + 2;  // recentre
+  pts.push({
+    hx: x, hy: y, hz: z,              // home
+    x, y, z, vx: 0, vy: 0, vz: 0,     // live (for explosion)
+    sp: pick(sprites), size: rand(.6, 1.4), ph: rand(0, 6)
+  });
+}
+// floating dust around the heart
+const dust = Array.from({ length: 220 }, () => ({
+  r: rand(22, 48), a: rand(0, 6.28), y: rand(-26, 26), sp: rand(.05, .3) * (Math.random() < .5 ? 1 : -1), s: rand(1, 3)
+}));
+// ring of tiny hearts orbiting
+const ring = Array.from({ length: 24 }, (_, i) => ({ a: i / 24 * Math.PI * 2 }));
+
+// hologram photo inside the heart, cross-fading through every picture
+let faces = [], holo = 0, holoNext = 1, holoMix = 0, holoHold = 0;
+const vids = pageVideos();
+loadPhotos('f').then(l => { faces = []; for (let i = 0; i < Math.max(l.length, vids.length); i++) { if (vids[i]) faces.push(vids[i]); if (l[i]) faces.push(l[i]); } });
+function drawHolo(cx, cy, scale, bt, cosY, dt) {
+  if (!faces.length) return;
+  holoHold += dt;
+  if (holoHold > 3.2) { holoMix = Math.min(1, holoMix + dt * .9); }
+  if (holoMix >= 1) { holo = holoNext; holoNext = (holoNext + 1) % faces.length; holoMix = 0; holoHold = 0; }
+  const s = scale * 25 * (1 + bt * .05);
+  const face = Math.abs(cosY);                       // thin out when seen edge-on
+  ctx.save();
+  ctx.translate(cx, cy + scale * 1.5);
+  ctx.scale(cosY, 1);                                // spins together with the heart
+  heartPath(ctx, 0, 0, s);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'source-over';
+  const base = (.82 + bt * .15) * face * (1 - exploding * 1.2);
+  if (base > 0) {
+    const sq = s * 1.08;
+    ctx.globalAlpha = base * (1 - holoMix);
+    drawSquare(ctx, faces[holo], -sq / 2, -s * .52, sq);
+    ctx.globalAlpha = base * holoMix;
+    drawSquare(ctx, faces[holoNext], -sq / 2, -s * .52, sq);
+    // scanlines for a hologram feel
+    ctx.globalAlpha = .12 * face;
+    ctx.fillStyle = '#2a0820';
+    const off = (T * 30) % 6;
+    for (let y = -s * .6 + off; y < s * .6; y += 6) ctx.fillRect(-s, y, s * 2, 2);
+    // pink tint
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = .07 * face;
+    ctx.fillStyle = '#ff4f9a';
+    ctx.fillRect(-s, -s, s * 2, s * 2);
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+let rotY = 0, rotX = -.12, velY = .35, dragging = false, lastX = 0, lastY = 0, moved = 0;
+let exploding = 0;
+
+function build() { ctx = fitCanvas(cv); W = innerWidth; H = innerHeight; setupFx(); }
+
+/* ================= high-end effects ================= */
+const fxc = { bloom: document.createElement('canvas'), sky: null, vig: null };
+const bloomG = fxc.bloom.getContext('2d');
+const starGlow = makeGlow('rgba(255,235,245,1)', 32), roseGlow = makeGlow('rgba(255,110,170,1)', 128), lilacGlow = makeGlow('rgba(190,120,255,1)', 128);
+let twinkles = [], fgBokeh = [], waves = [];
+function setupFx() {
+  fxc.bloom.width = Math.max(1, Math.round(W / 4)); fxc.bloom.height = Math.max(1, Math.round(H / 4));
+  // deep night sky with ASCII stars
+  const sk = document.createElement('canvas'); sk.width = W * DPR; sk.height = H * DPR;
+  const g = sk.getContext('2d'); g.scale(DPR, DPR);
+  const bg = g.createRadialGradient(W / 2, H * .42, 0, W / 2, H * .42, Math.max(W, H) * .8);
+  bg.addColorStop(0, '#3a0f38'); bg.addColorStop(.45, '#1a0822'); bg.addColorStop(1, '#05030c');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.font = '11px ui-monospace,Consolas,monospace';
+  for (let i = 0; i < W * H / 3500; i++) {
+    g.fillStyle = `rgba(255,${rand(180, 230) | 0},${rand(215, 255) | 0},${rand(.1, .45)})`;
+    g.fillText(pick(['.', '.', '·', '+', '*', '♥']), rand(0, W), rand(0, H));
+  }
+  fxc.sky = sk;
+  const v = document.createElement('canvas'); v.width = W * DPR; v.height = H * DPR;
+  const vg2 = v.getContext('2d'); vg2.scale(DPR, DPR);
+  const vg = vg2.createRadialGradient(W / 2, H * .45, Math.min(W, H) * .32, W / 2, H * .45, Math.max(W, H) * .78);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(3,0,8,.75)');
+  vg2.fillStyle = vg; vg2.fillRect(0, 0, W, H);
+  fxc.vig = v;
+  twinkles = Array.from({ length: 70 }, () => ({ x: rand(0, W), y: rand(0, H), s: rand(1.5, 3.5), ph: rand(0, 6), sp: rand(1, 3) }));
+  fgBokeh = Array.from({ length: 10 }, (_, i) => ({ x: rand(0, 1), y: rand(0, 1), r: rand(.05, .12), ph: rand(0, 6), rose: i % 3 !== 0, vy: rand(.005, .015) }));
+}
+function drawTwinkles(T) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const t of twinkles) {
+    const a = Math.max(0, Math.sin(T * t.sp + t.ph)); if (a < .05) continue;
+    ctx.globalAlpha = a * .85; ctx.fillStyle = '#fff0f6';
+    ctx.fillRect(t.x - t.s * 2, t.y - .5, t.s * 4, 1); ctx.fillRect(t.x - .5, t.y - t.s * 2, 1, t.s * 4);
+    ctx.globalAlpha = a * .5; ctx.drawImage(starGlow, t.x - t.s * 2, t.y - t.s * 2, t.s * 4, t.s * 4);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function drawRays(cx, cy, scale, bt) {
+  // soft light rays fanning out of the heart, breathing with the beat
+  ctx.globalCompositeOperation = 'lighter';
+  const len = Math.max(W, H) * .9, n = 14;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2 + T * .06, w = .05 + .03 * Math.sin(T * .7 + i);
+    const g = ctx.createRadialGradient(cx, cy, scale * 6, cx, cy, len);
+    g.addColorStop(0, `rgba(255,120,180,${.1 + bt * .08})`); g.addColorStop(1, 'rgba(255,120,180,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a - w) * len, cy + Math.sin(a - w) * len);
+    ctx.lineTo(cx + Math.cos(a + w) * len, cy + Math.sin(a + w) * len); ctx.closePath(); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawWaves(cx, cy, scale, dt) {
+  // a neon shock-wave heart expands on every beat
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i]; w.t += dt;
+    if (w.t > 1.4) { waves.splice(i, 1); continue; }
+    const k = w.t / 1.4, s = scale * 18 * (1 + k * 1.6);
+    ctx.globalAlpha = (1 - k) * .6;
+    ctx.strokeStyle = '#ff7eb6'; ctx.lineWidth = 3 * (1 - k) + 1; ctx.shadowColor = '#ff4f9a'; ctx.shadowBlur = 16;
+    heartPath(ctx, cx, cy + scale * 1.5 - s * .1, s); ctx.stroke();
+  }
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function drawForeground(T, dt) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const b of fgBokeh) {
+    b.y -= b.vy * dt; if (b.y < -.15) { b.y = 1.15; b.x = rand(0, 1); }
+    const r = b.r * Math.max(W, H), x = (b.x + Math.sin(T * .2 + b.ph) * .03) * W;
+    ctx.globalAlpha = .09 + .05 * Math.sin(T * .8 + b.ph);
+    ctx.drawImage(b.rose ? roseGlow : lilacGlow, x - r, b.y * H - r, r * 2, r * 2);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function postFx() {
+  const bw = fxc.bloom.width, bh = fxc.bloom.height;
+  bloomG.filter = 'blur(3px)'; bloomG.clearRect(0, 0, bw, bh); bloomG.drawImage(cv, 0, 0, bw, bh); bloomG.filter = 'none';
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .4;
+  ctx.drawImage(fxc.bloom, 0, 0, W, H);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(fxc.vig, 0, 0, W, H);
+}
+
+function beat(T) {
+  // lub-dub heartbeat curve
+  const p = (T % 1.1) / 1.1;
+  const a = Math.exp(-Math.pow((p - .08) / .045, 2));
+  const b = Math.exp(-Math.pow((p - .27) / .05, 2)) * .65;
+  return a + b;
+}
+
+addEventListener('pointerdown', e => {
+  if (e.target.closest('button,a')) return;
+  dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+});
+addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  velY = dx * .012; rotY += dx * .01;
+  rotX = Math.max(-.8, Math.min(.8, rotX + dy * .006));
+  lastX = e.clientX; lastY = e.clientY;
+});
+addEventListener('pointerup', e => {
+  if (!dragging) return;
+  dragging = false;
+  if (moved < 8 && !e.target.closest('button,a')) explode(e.clientX, e.clientY);
+});
+
+function explode(x, y) {
+  exploding = 1;
+  if (faces.length) { holo = (holo + 1) % faces.length; holoNext = (holo + 1) % faces.length; holoMix = 0; holoHold = 0; }
+  Sound.chime(523);
+  setTimeout(() => Sound.chime(659), 120);
+  FX.burst(x, y, 30, 2.2);
+  for (const p of pts) {
+    const len = Math.hypot(p.hx, p.hy, p.hz) || 1;
+    const f = rand(1.2, 3.2);
+    p.vx = p.hx / len * f + rand(-.5, .5);
+    p.vy = p.hy / len * f + rand(-.5, .5);
+    p.vz = p.hz / len * f + rand(-.5, .5);
+  }
+}
+
+let t0 = performance.now(), T = 0, lastCycle = -1;
+function frame(now) {
+  const dt = Math.min((now - t0) / 1000, .05); t0 = now; T += dt;
+
+  // background
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.drawImage(fxc.sky, 0, 0, W, H);
+  drawTwinkles(T);
+
+  if (!dragging) { rotY += velY * dt; velY += (.35 - velY) * dt * .8; }
+
+  const bt = beat(T);
+  const cyc = Math.floor(T / 1.1);
+  if (cyc !== lastCycle) { lastCycle = cyc; if (cyc % 2 === 0) thump(); waves.push({ t: 0 }); }
+  const scale = Math.min(W, H) / 52 * (1 + bt * .07);
+  const cx = W / 2, cy = H * .4;
+  const cosY = Math.cos(rotY), sinY = Math.sin(rotY), cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+  const FOV = 60;
+
+  drawRays(cx, cy, scale, bt);
+  drawWaves(cx, cy, scale, dt);
+  // central glow pulse
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = .35 + bt * .35;
+  const gs = scale * 46;
+  ctx.drawImage(bigGlow, cx - gs / 2, cy - gs / 2, gs, gs);
+  ctx.globalAlpha = 1;
+  drawHolo(cx, cy, scale, bt, cosY, dt);
+  ctx.globalCompositeOperation = 'lighter';
+
+  // explosion physics: fly out, then spring home
+  if (exploding > 0) exploding = Math.max(0, exploding - dt * .35);
+  const spring = exploding > .55 ? 0 : 4.5;
+  for (const p of pts) {
+    if (exploding > 0 || p.x !== p.hx) {
+      p.vx += (p.hx - p.x) * spring * dt; p.vy += (p.hy - p.y) * spring * dt; p.vz += (p.hz - p.z) * spring * dt;
+      const damp = exploding > .55 ? .985 : .9;
+      p.vx *= damp; p.vy *= damp; p.vz *= damp;
+      p.x += p.vx * dt * 20; p.y += p.vy * dt * 20; p.z += p.vz * dt * 20;
+      if (!exploding && Math.abs(p.x - p.hx) + Math.abs(p.y - p.hy) + Math.abs(p.z - p.hz) < .01) { p.x = p.hx; p.y = p.hy; p.z = p.hz; }
+    }
+    // rotate
+    const x1 = p.x * cosY - p.z * sinY;
+    const z1 = p.x * sinY + p.z * cosY;
+    const y1 = p.y * cosX - z1 * sinX;
+    const z2 = p.y * sinX + z1 * cosX;
+    if (FOV + z2 < 6) continue;   // flew behind the camera during explosion
+    const persp = FOV / (FOV + z2);
+    const sx = cx + x1 * scale * persp;
+    const sy = cy + y1 * scale * persp;
+    p.ph += dt * 4;
+    const sz = (p.size * scale * .55 + 2) * persp * (.85 + .15 * Math.sin(p.ph));
+    ctx.globalAlpha = Math.max(.15, Math.min(1, .55 + (-z2) * .06));
+    ctx.drawImage(p.sp, sx - sz / 2, sy - sz / 2, sz, sz);
+  }
+
+  // dust
+  for (const d of dust) {
+    d.a += d.sp * dt;
+    const x = Math.cos(d.a) * d.r, z = Math.sin(d.a) * d.r;
+    const x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;
+    const y1 = d.y * cosX - z1 * sinX, z2 = d.y * sinX + z1 * cosX;
+    const persp = FOV / (FOV + z2);
+    if (persp <= 0) continue;
+    ctx.globalAlpha = .5;
+    const s = d.s * persp * 3;
+    ctx.drawImage(dustGlow, cx + x1 * scale * .55 * persp - s / 2, cy + y1 * scale * .55 * persp - s / 2, s, s);
+  }
+
+  // tilted ring of hearts on a neon orbit
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    const a = i / 80 * Math.PI * 2, x = Math.cos(a) * 30, z = Math.sin(a) * 30, y = Math.sin(a) * 6;
+    const x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;
+    const y1 = y * cosX - z1 * sinX, z2 = y * sinX + z1 * cosX, persp = FOV / (FOV + z2);
+    i ? ctx.lineTo(cx + x1 * scale * persp, cy + y1 * scale * persp) : ctx.moveTo(cx + x1 * scale * persp, cy + y1 * scale * persp);
+  }
+  ctx.strokeStyle = 'rgba(255,120,190,.35)'; ctx.lineWidth = 5; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,225,240,.7)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.shadowColor = '#ff5fa2'; ctx.shadowBlur = 12;
+  for (const r of ring) {
+    r.a += dt * .25;
+    const R = 30;
+    const x = Math.cos(r.a) * R, z = Math.sin(r.a) * R, y = Math.sin(r.a) * 6;
+    const x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;
+    const y1 = y * cosX - z1 * sinX, z2 = y * sinX + z1 * cosX;
+    const persp = FOV / (FOV + z2);
+    ctx.globalAlpha = Math.max(.2, Math.min(1, .6 - z2 * .02));
+    ctx.fillStyle = z2 < 0 ? '#ffc2da' : '#b8407a';
+    heartPath(ctx, cx + x1 * scale * persp, cy + y1 * scale * persp, scale * .55 * persp);
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+
+  drawForeground(T, dt);
+  postFx();
+  requestAnimationFrame(frame);
+}
+
+// soft heartbeat sound, every other visual beat (only after the user has interacted)
+function thump() {
+  if (!Sound.on || !Sound.ctx) return;
+  const ac = Sound.ctx, t = ac.currentTime;
+  [0, .22].forEach((off, i) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = i ? 55 : 65;
+    g.gain.setValueAtTime(0, t + off); g.gain.linearRampToValueAtTime(i ? .12 : .18, t + off + .02);
+    g.gain.exponentialRampToValueAtTime(.0001, t + off + .25);
+    o.connect(g).connect(ac.destination); o.start(t + off); o.stop(t + off + .3);
+  });
+}
+
+addEventListener('resize', build);
+build();
+requestAnimationFrame(frame);
+
+/* ================= background music: "Heartbeat" (original) — soft piano, warm strings, sparkles ================= */
+BGM.create({
+  bpm: 66, label: 'Heartbeat · piano & strings', volume: .55, lowpass: 5200, reverb: .4,
+  build(I) {
+    const { fq, seq } = I;
+    const MEL = seq(`F#5:1.5 E5:.5 D5:1 A4:1  B4:1 D5:1 F#5:2  G5:1.5 F#5:.5 E5:1 D5:1  E5:3 A4:1
+                     F#5:1 A5:1 F#5:1 D5:1  C#5:1.5 E5:.5 A5:2  B5:1 A5:1 G5:1 F#5:1  E5:2 C#5:1 E5:1`);
+    const CH = [['D', 'F#', 'A'], ['B', 'D', 'F#'], ['G', 'B', 'D'], ['A', 'C#', 'E'], ['D', 'F#', 'A'], ['F#', 'A', 'C#'], ['G', 'B', 'D'], ['A', 'C#', 'E']];
+    const ev = []; let b = 0;
+    for (const [n, d] of MEL) { ev.push({ b, k: 'mel', n, d }); b += d; }
+    const loop = b;
+    CH.forEach((c, bar) => {
+      ev.push({ b: bar * 4, k: 'pad', c });
+      ev.push({ b: bar * 4, k: 'bass', f: fq(c[0] + '2') });
+      ev.push({ b: bar * 4 + 2, k: 'bass', f: fq(c[2] + '2') });
+      [0, 1, 2, 3].forEach(i => ev.push({ b: bar * 4 + i + .5, k: 'broken', n: c[(i + 1) % 3] + '4' }));
+      if (bar % 2) ev.push({ b: bar * 4 + 3.5, k: 'spark', n: c[1] + '6' });
+    });
+    return {
+      loop, events: ev,
+      play(e, t, I) {
+        if (e.k === 'mel') { I.piano(fq(e.n), t, .13, Math.max(1.2, e.d * I.SPB * 1.6)); if (I.round % 2) I.piano(fq(e.n.replace(/\d/, d => +d - 1)), t, .05, 1.4); }
+        else if (e.k === 'broken') I.piano(fq(e.n), t, .04, 1.2);
+        else if (e.k === 'pad') I.pad(e.c.map(n => fq(n + '3')), t, 4 * I.SPB, .02, 800);
+        else if (e.k === 'bass') I.osc('sine', e.f, t, .02, .15, 2.2);
+        else if (e.k === 'spark') I.bell(fq(e.n), t, .03);
+      }
+    };
+  }
+});
+</script>
+</body>
+</html>

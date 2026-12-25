@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>แมวคริสต์มาสของแอปปู้ว 🐱</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  body{background:#05060c;color:#cfd6e6}
+  #stage{touch-action:none;cursor:pointer}
+  .mono{font-family:ui-monospace,'Cascadia Mono',Consolas,'Courier New',monospace}
+  .hud{position:fixed;z-index:11;font-size:12px;letter-spacing:.3px;color:#8d9a7d;pointer-events:none;bottom:74px;right:22px;text-align:right}
+  @media (max-width:820px){.hud{display:none}}
+  .lb{position:fixed;inset:0;z-index:40;display:grid;place-items:center;pointer-events:none}
+  .lb .bg{position:absolute;inset:0;background:rgba(5,4,14,.6);backdrop-filter:blur(6px);opacity:0;transition:opacity .4s}
+  .lb.show{pointer-events:auto}
+  .lb.show .bg{opacity:1}
+  .card{position:relative;width:min(320px,78vw);padding:14px 14px 0;border-radius:30px 30px 22px 22px;background:var(--c,#ff3b55);
+    box-shadow:0 30px 70px rgba(0,0,0,.5),0 0 60px color-mix(in srgb,var(--c,#ff3b55) 45%,transparent);transform:translateY(-40px) scale(.6) rotate(-8deg);opacity:0;
+    transition:transform .6s cubic-bezier(.3,1.5,.5,1),opacity .3s}
+  .lb.show .card{transform:none;opacity:1}
+  .card::before{content:'';position:absolute;left:50%;top:-34px;width:6px;height:34px;transform:translateX(-50%);background:#ffd84a;border-radius:3px}
+  .card .win{border-radius:22px;overflow:hidden;border:6px solid #fff;aspect-ratio:3/4;background:#fff}
+  .card img,.card video{width:100%;height:100%;object-fit:cover;display:block}
+  .card .cap{color:#fff;font-weight:700;text-align:center;padding:12px 6px 14px;font-size:clamp(15px,2.3vw,18px);line-height:1.5;text-shadow:0 2px 6px rgba(0,0,0,.35)}
+  .card .num{position:absolute;top:22px;left:22px;background:#fff;color:#e0304e;font-weight:700;font-size:13px;padding:4px 10px;border-radius:99px}
+  .close{position:absolute;top:-14px;right:-14px;width:40px;height:40px;border-radius:50%;border:none;background:#fff;color:#e0304e;font-size:18px;cursor:pointer;
+    box-shadow:0 6px 16px rgba(0,0,0,.25)}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="chapter"><b>บทที่ 3</b> · แมวคริสต์มาส</div>
+<div class="hud mono">✦ ascii_cat.py<br>แตะน้องแมว · แตะลูกบอลเพื่อดูใกล้ ๆ<br>♪ <span id="song">แตะจอเพื่อเปิดเพลง</span></div>
+<div class="counter" id="counter">เปิดลูกบอลไปแล้ว 0 ลูก</div>
+<button class="btn next" id="next" data-go="sky.html">ไปดูช่อดอกไม้กัน 💐</button>
+
+<div class="lb" id="lb">
+  <div class="bg" id="lbBg"></div>
+  <div class="card" id="card">
+    <button class="close" id="close" aria-label="ปิด">✕</button>
+    <div class="num" id="num">ลูกบอล 1</div>
+    <div class="win"><img id="lbImg" alt=""><video id="lbVid" muted loop playsinline style="display:none"></video></div>
+    <div class="cap" id="cap"></div>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+setupPage();
+const say = makeBubble();
+const $ = id => document.getElementById(id);
+const cv = $('stage');
+let ctx, W, H, cell, cols, rows;
+
+/* ---------- media: every bauble is a photo (all photos used, repeats allowed) ---------- */
+const BAUBLE_N = 20;
+const items = Array.from({ length: BAUBLE_N }, (_, i) => ({ photo: i % PHOTOS.length, media: null }));
+loadPhotos('f').then(l => { items.forEach(it => { it.media = l[it.photo] || null; }); });
+const BCOL = ['#ff3b55', '#3ee07a', '#ffd84a', '#3aa0ff', '#ff8fb8', '#b98cff'];
+const baubles = items.map((it, i) => Object.assign(it, { i, a: rand(-.2, .2), va: 0, col: BCOL[i % BCOL.length], seen: false }));
+
+/* ---------- the ASCII palette: each colour of the hidden drawing becomes words ---------- */
+const PAL = [
+  { rgb: [240, 150, 60], word: 'meow', col: '#ffb35c', cat: 1 },
+  { rgb: [180, 90, 30], word: 'MEOW', col: '#e9782a', cat: 1 },
+  { rgb: [255, 238, 210], word: 'purr', col: '#fff3dc', cat: 1 },
+  { rgb: [255, 140, 180], word: '♥', col: '#ff8fb8', cat: 1 },
+  { rgb: [40, 230, 130], word: '@', col: '#6dffa8', cat: 1 },
+  { rgb: [215, 25, 50], word: 'hoho', col: '#ff3b55', cat: 1 },
+  { rgb: [250, 250, 255], word: '*', col: '#ffffff', cat: 1 },
+  { rgb: [25, 160, 75], word: 'appu', col: '#3ee07a', cat: 1 },
+  { rgb: [255, 215, 30], word: 'o', col: '#ffd84a', cat: 1 },
+  { rgb: [120, 140, 220], word: 'snow', col: '#cfdcff', cat: 0 },
+  { rgb: [30, 110, 240], word: 'gift', col: '#5ab2ff', cat: 0 },
+  { rgb: [150, 40, 200], word: 'gift', col: '#c48cff', cat: 0 }
+];
+const css = p => `rgb(${p.rgb.join(',')})`;
+const [FUR, FURD, BELLY, PINK, EYE, RED, WHITE, GREEN, GOLD, SNOW, BLUE, PURPLE] = PAL.map(css);
+
+const glyphCache = new Map();
+function glyph(ch, col) {
+  const key = ch + col;
+  let c = glyphCache.get(key);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = 48;
+    const g = c.getContext('2d');
+    g.font = "bold 30px ui-monospace,'Cascadia Mono',Consolas,monospace";
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = col; g.shadowBlur = 8; g.fillStyle = col;
+    g.fillText(ch, 24, 25);
+    glyphCache.set(key, c);
+  }
+  return c;
+}
+
+/* ---------- layout ---------- */
+const mc = document.createElement('canvas'), SS = 3;
+const mg = mc.getContext('2d', { willReadFrequently: true });
+let region = new Int8Array(1);
+const cat = { x: 0, y: 0, s: 1 };
+let sky;
+function renderSky() {
+  sky = document.createElement('canvas'); sky.width = W * DPR; sky.height = H * DPR;
+  const g = sky.getContext('2d'); g.scale(DPR, DPR);
+  const gr = g.createRadialGradient(W / 2, H * .75, 0, W / 2, H * .75, Math.max(W, H) * .8);
+  gr.addColorStop(0, '#16142a'); gr.addColorStop(1, '#05060c');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.font = '11px monospace'; g.fillStyle = 'rgba(180,190,230,.28)';
+  for (let i = 0; i < W * H / 4500; i++) g.fillText(pick(['.', '.', '+', '*', '·']), rand(0, W), rand(0, H));
+}
+function resize() {
+  ctx = fitCanvas(cv); W = innerWidth; H = innerHeight;
+  cell = Math.max(6, Math.round(Math.min(W, H) / 95));
+  cols = Math.ceil(W / cell); rows = Math.ceil(H / cell);
+  mc.width = cols * SS; mc.height = rows * SS;
+  region = new Int8Array(cols * rows);
+  cat.s = Math.min(H * .46, W / 1.8);
+  cat.x = W / 2; cat.y = H - Math.max(90, H * .1);
+  renderSky();
+  layoutBaubles();
+}
+function layoutBaubles() {
+  const twoRows = W < 820, perRow = twoRows ? Math.ceil(baubles.length / 2) : baubles.length;
+  const sp = W / (perRow + 1);
+  baubles.forEach((b, k) => {
+    const row = twoRows ? (k < perRow ? 0 : 1) : 0, j = twoRows ? k % perRow : k;
+    b.row = row; b.ax = sp * (j + 1) + (row ? sp * .5 * 0 : 0);
+    b.ay = (twoRows ? 104 : 96) + row * Math.min(120, H * .13);
+    b.len = (j % 2 ? 46 : 22) * Math.min(1, H / 800) + 10;
+    b.r = Math.max(15, Math.min(28, sp * .36));
+  });
+  garland.sp = sp;
+}
+const garland = { sp: 100 };
+
+/* ---------- the cat, painted in flat colours onto the tiny mask ---------- */
+const st = { tail: 0, blink: 1, nextBlink: 2, happy: 0, wave: 0, ear: 0, pom: 0, pomV: 0 };
+function ell(x, y, rx, ry, col, rot = 0) { mg.fillStyle = col; mg.beginPath(); mg.ellipse(x, y, rx, ry, rot, 0, 7); mg.fill(); }
+function tri(a, b, c, col) { mg.fillStyle = col; mg.beginPath(); mg.moveTo(...a); mg.lineTo(...b); mg.lineTo(...c); mg.closePath(); mg.fill(); }
+function line(x1, y1, x2, y2, w, col) { mg.strokeStyle = col; mg.lineWidth = w; mg.lineCap = 'round'; mg.beginPath(); mg.moveTo(x1, y1); mg.lineTo(x2, y2); mg.stroke(); }
+
+function paintScene(T) {
+  const { x: bx, y: by, s } = cat;
+  mg.setTransform(1, 0, 0, 1, 0, 0);
+  mg.clearRect(0, 0, cols * SS, rows * SS);
+  mg.setTransform(SS / cell, 0, 0, SS / cell, 0, 0);
+  const lw = Math.max(cell * 1.05, s * .012);
+
+  // snowy ground + gifts
+  ell(bx, by + s * .03, s * .98, s * .075, SNOW);
+  const gift = (gx, gy, w, h, body, rib) => {
+    mg.fillStyle = body; mg.fillRect(gx, gy, w, h);
+    mg.fillStyle = rib; mg.fillRect(gx + w / 2 - s * .022, gy, s * .044, h); mg.fillRect(gx, gy + h * .38, w, s * .04);
+    ell(gx + w / 2 - s * .05, gy - s * .03, s * .055, s * .035, rib, -.5); ell(gx + w / 2 + s * .05, gy - s * .03, s * .055, s * .035, rib, .5);
+  };
+  gift(bx - s * .84, by - s * .27, s * .32, s * .27, BLUE, GOLD);
+  gift(bx - s * .5, by - s * .14, s * .16, s * .14, PURPLE, WHITE);
+  gift(bx + s * .66, by - s * .19, s * .23, s * .19, RED, GOLD);
+
+  // tail (sways)
+  const ta = Math.sin(st.tail);
+  mg.strokeStyle = FUR; mg.lineWidth = s * .1; mg.lineCap = 'round';
+  const tx = bx + s * (.5 + ta * .1), ty = by - s * (.6 + Math.cos(st.tail) * .04);
+  mg.beginPath(); mg.moveTo(bx + s * .22, by - s * .1); mg.quadraticCurveTo(bx + s * .62, by - s * .06, tx, ty); mg.stroke();
+  mg.strokeStyle = FURD; mg.lineWidth = s * .1;
+  mg.beginPath(); mg.moveTo(tx - s * .015, ty + s * .06); mg.lineTo(tx, ty); mg.stroke();
+
+  // body
+  const br = 1 + Math.sin(T * 2.2) * .012;
+  ell(bx, by - s * .36, s * .34, s * .37 * br, FUR);
+  mg.strokeStyle = FURD; mg.lineWidth = s * .035;
+  for (const k of [-1, 1]) for (let j = 0; j < 3; j++) {
+    mg.beginPath(); mg.ellipse(bx + k * s * .2, by - s * (.5 - j * .13), s * .12, s * .03, k * .3, k > 0 ? 2.2 : -.9, k > 0 ? 4 : .9); mg.stroke();
+  }
+  ell(bx, by - s * .3, s * .19, s * .26, BELLY);
+  // paws (right one waves when tapped)
+  ell(bx - s * .13, by - s * .04, s * .1, s * .065, BELLY);
+  if (st.wave > 0) {
+    const w = Math.sin(st.wave * 14) * .25;
+    ell(bx + s * .3, by - s * .55 + Math.sin(st.wave * 14) * s * .03, s * .08, s * .1, BELLY, w);
+    ell(bx + s * .3, by - s * .62, s * .03, s * .02, PINK);
+  } else ell(bx + s * .13, by - s * .04, s * .1, s * .065, BELLY);
+
+  // head
+  const hy = by - s * .86 + Math.sin(T * 2.2) * s * .008, tilt = Math.sin(T * .7) * .05;
+  mg.save(); mg.translate(bx, hy); mg.rotate(tilt); mg.translate(-bx, -hy);
+  const ear = st.ear > 0 ? Math.sin(st.ear * 30) * s * .03 : 0;
+  tri([bx - s * .3, hy - s * .04], [bx - s * .08, hy - s * .2], [bx - s * .33, hy - s * .38], FUR);
+  tri([bx + s * .3, hy - s * .04], [bx + s * .08, hy - s * .2], [bx + s * .33 + ear, hy - s * .38 - Math.abs(ear)], FUR);
+  tri([bx - s * .27, hy - s * .1], [bx - s * .14, hy - s * .19], [bx - s * .3, hy - s * .31], PINK);
+  tri([bx + s * .27, hy - s * .1], [bx + s * .14, hy - s * .19], [bx + s * .3 + ear * .8, hy - s * .31 - Math.abs(ear) * .8], PINK);
+  ell(bx, hy, s * .33, s * .26, FUR);
+  for (const k of [-1, 0, 1]) line(bx + k * s * .07, hy - s * .2, bx + k * s * .06, hy - s * .12, s * .03, FURD);
+  ell(bx - s * .065, hy + s * .1, s * .085, s * .07, BELLY);
+  ell(bx + s * .065, hy + s * .1, s * .085, s * .07, BELLY);
+  tri([bx - s * .035, hy + s * .03], [bx + s * .035, hy + s * .03], [bx, hy + s * .07], PINK);
+  ell(bx - s * .21, hy + s * .07, s * .055, s * .032, PINK);
+  ell(bx + s * .21, hy + s * .07, s * .055, s * .032, PINK);
+  // eyes: blink, or ^ ^ when happy
+  for (const k of [-1, 1]) {
+    const ex = bx + k * s * .12, ey = hy - s * .01;
+    if (st.happy > 0) {
+      mg.strokeStyle = EYE; mg.lineWidth = Math.max(cell * 1.1, s * .03); mg.lineCap = 'round';
+      mg.beginPath(); mg.arc(ex, ey + s * .03, s * .05, Math.PI * 1.15, Math.PI * 1.85); mg.stroke();
+    } else {
+      ell(ex, ey, s * .052, s * .068 * Math.max(.12, st.blink), EYE);
+      if (st.blink > .6) ell(ex + s * .016, ey - s * .022, s * .018, s * .018, WHITE);
+    }
+  }
+  for (const k of [-1, 1]) for (let j = -1; j <= 1; j++)
+    line(bx + k * s * .18, hy + s * (.08 + j * .02), bx + k * s * .45, hy + s * (.04 + j * .07), lw, BELLY);
+
+  // santa hat with a bouncing pom-pom
+  const hb = hy - s * .19, pom = st.pom;
+  const tipX = bx + s * (.38 + pom * .06), tipY = hb - s * (.26 - pom * .04);
+  mg.fillStyle = RED; mg.beginPath(); mg.moveTo(bx - s * .23, hb);
+  mg.quadraticCurveTo(bx - s * .08, hb - s * .44, tipX, tipY);
+  mg.quadraticCurveTo(bx + s * .18, hb - s * .2, bx + s * .23, hb);
+  mg.closePath(); mg.fill();
+  mg.fillStyle = WHITE; roundRect(mg, bx - s * .28, hb - s * .05, s * .56, s * .1, s * .05); mg.fill();
+  ell(tipX, tipY, s * .065, s * .065, WHITE);
+  mg.restore();
+
+  // scarf + bell
+  const ny = hy + s * .25;
+  mg.save(); mg.fillStyle = GREEN; roundRect(mg, bx - s * .27, ny - s * .05, s * .54, s * .1, s * .05); mg.fill(); mg.clip();
+  mg.fillStyle = RED; for (let k = -3; k <= 3; k++) mg.fillRect(bx + k * s * .09 - s * .02, ny - s * .06, s * .04, s * .12);
+  mg.restore();
+  mg.save(); mg.translate(bx + s * .14, ny); mg.rotate(-.15 + Math.sin(T * 1.6) * .06);
+  mg.fillStyle = GREEN; mg.fillRect(-s * .05, 0, s * .1, s * .24);
+  mg.fillStyle = RED; mg.fillRect(-s * .05, s * .08, s * .1, s * .035); mg.fillRect(-s * .05, s * .16, s * .1, s * .035);
+  mg.restore();
+  ell(bx, ny + s * .075, s * .042, s * .042, GOLD);
+}
+
+/* read the mask back: every coloured cell becomes a glowing letter */
+function nearest(r, g, b) {
+  let best = 0, bd = 1e9;
+  for (let i = 0; i < PAL.length; i++) {
+    const p = PAL[i].rgb, d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function drawAscii(T) {
+  const data = mg.getImageData(0, 0, cols * SS, rows * SS).data, rw = cols * SS;
+  const gs = cell * 1.6, off = (gs - cell) / 2, tw = Math.floor(T * 1.5);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const o = ((y * SS + 1) * rw + x * SS + 1) * 4, a = data[o + 3];
+    if (a < 110) { region[y * cols + x] = -1; continue; }
+    const pi = nearest(data[o], data[o + 1], data[o + 2]), p = PAL[pi];
+    region[y * cols + x] = pi;
+    const ch = p.word[(x + y * 2) % p.word.length];
+    const sparkle = ((x * 7 + y * 13 + tw) % 97) === 0;
+    ctx.globalAlpha = sparkle ? 1 : .9;
+    ctx.drawImage(glyph(sparkle ? '✦' : ch, sparkle ? '#fff6c8' : p.col), x * cell - off, y * cell - off, gs, gs);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- tinsel garland with photo / clip baubles ---------- */
+function drawGarland(T) {
+  const rowsY = [...new Set(baubles.map(b => b.ay))];
+  rowsY.forEach((y0, r) => {
+    const sp = garland.sp, step = cell * 1.25, gs = cell * 1.7;
+    for (let x = -10, n = 0; x < W + 10; x += step, n++) {
+      const y = y0 - Math.abs(Math.sin(Math.PI * (x - (r ? sp * 0 : 0)) / sp)) * 14;
+      const ch = '~*~o'[n % 4], col = n % 4 === 3 ? '#ff3b55' : (n + r) % 2 ? '#ffd84a' : '#3ee07a';
+      ctx.globalAlpha = .55 + .45 * Math.abs(Math.sin(T * 2 + n * .7));
+      ctx.drawImage(glyph(ch, col), x - gs / 2, y - gs / 2, gs, gs);
+    }
+  });
+  ctx.globalAlpha = 1;
+  for (const b of baubles) {
+    const ex = b.ax + Math.sin(b.a) * b.len, ey = b.ay + Math.cos(b.a) * b.len;
+    b.X = ex + Math.sin(b.a) * b.r; b.Y = ey + Math.cos(b.a) * b.r;
+    ctx.strokeStyle = 'rgba(255,230,160,.7)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(b.ax, b.ay); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.save(); ctx.translate(b.X, b.Y); ctx.rotate(-b.a);
+    ctx.fillStyle = '#ffd84a'; ctx.fillRect(-b.r * .25, -b.r * 1.18, b.r * .5, b.r * .26);
+    ctx.shadowColor = b.col; ctx.shadowBlur = 14;
+    ctx.fillStyle = b.col; ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, b.r * .86, 0, 7); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, b.r * .78, 0, 7); ctx.clip();
+    if (!drawSquare(ctx, b.media, -b.r * .78, -b.r * .78, b.r * 1.56)) { ctx.fillStyle = '#ffe3ec'; ctx.fillRect(-b.r, -b.r, b.r * 2, b.r * 2); }
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-b.r * .3, -b.r * .38, b.r * .3, b.r * .16, -.6, 0, 7); ctx.fill();
+    ctx.restore();
+    if (b.seen) ctx.drawImage(glyph('♥', '#ff4f7e'), b.r * .35, -b.r * 1.3, b.r * .9, b.r * .9);
+    ctx.restore();
+  }
+}
+
+/* ---------- falling ASCII snow ---------- */
+const snow = Array.from({ length: 90 }, () => ({ x: rand(0, 1), y: rand(0, 1), v: rand(.03, .09), z: rand(.6, 1.3), ch: pick(['*', '.', '+', '·', '❄']), ph: rand(0, 6) }));
+function drawSnow(dt, T) {
+  for (const f of snow) {
+    f.y += f.v * f.z * dt; if (f.y > 1.02) { f.y = -.02; f.x = rand(0, 1); }
+    const s = cell * 1.5 * f.z, x = (f.x + Math.sin(T * .6 + f.ph) * .01) * W;
+    ctx.globalAlpha = .35 + .4 * (f.z - .6);
+    ctx.drawImage(glyph(f.ch, '#dfe8ff'), x - s / 2, f.y * H - s / 2, s, s);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- interaction ---------- */
+let open = false, opened = 0;
+const MEOWS = [
+  'เมี้ยว~ 🐱 สุขสันต์วันคริสต์มาสนะแอปปู้ว',
+  'น้องแมวบอกว่า แอปปู้วน่ารักกว่าแมวอีก 😼',
+  'เหมียว เหมียว! ขอกอดหน่อยได้มั้ย 🤍',
+  'ซานต้าเหมียวมาส่งความคิดถึงให้แอปปู้ว 🎅',
+  'ปีหน้าก็ขอให้ได้อยู่ข้าง ๆ กันแบบนี้นะ 🎄',
+  'แมวง่วงแล้ว แต่ยังอยากเล่นกับแอปปู้ว 😽'
+];
+let meowN = 0;
+function showBauble(b) {
+  open = true;
+  const lv = $('lbVid'), li = $('lbImg');
+  if (b.vid !== undefined) {
+    li.style.display = 'none'; lv.style.display = 'block';
+    lv.src = b.media.src; lv.muted = true; lv.play().catch(() => {});
+    $('cap').textContent = VCAPS[b.vid % VCAPS.length];
+  } else {
+    lv.pause(); lv.style.display = 'none'; li.style.display = 'block';
+    li.src = PHOTOS[b.photo].p; $('cap').textContent = PHOTOS[b.photo].cap;
+  }
+  $('num').textContent = '🎄 ลูกบอล ' + (b.i + 1);
+  $('card').style.setProperty('--c', b.col);
+  $('lb').classList.add('show');
+  Sound.chime(620 + b.i * 25);
+  FX.burst(b.X, b.Y, 16, 1.2);
+  if (!b.seen) { b.seen = true; opened++; }
+  $('counter').textContent = opened >= baubles.length ? 'เปิดครบทุกลูกแล้ว เมี้ยว~ 💗' : `เปิดลูกบอลไปแล้ว ${opened} / ${baubles.length} ลูก`;
+}
+function closeLb() {
+  if (!open) return;
+  $('lb').classList.remove('show'); $('lbVid').pause();
+  setTimeout(() => { open = false; }, 200);
+  Sound.pop();
+}
+$('close').addEventListener('click', e => { e.stopPropagation(); closeLb(); });
+$('lbBg').addEventListener('click', closeLb);
+addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
+
+cv.addEventListener('pointerdown', e => {
+  if (open) return;
+  const x = e.clientX, y = e.clientY;
+  const b = baubles.find(b => b.X !== undefined && Math.hypot(x - b.X, y - b.Y) < b.r * 1.25);
+  if (b) { b.va += (x < b.X ? 1 : -1) * 2.5; showBauble(b); return; }
+  // brush the garland: nearby baubles swing
+  baubles.forEach(o => { if (Math.abs(x - o.ax) < garland.sp && Math.abs(y - o.ay - o.len) < 60) o.va += rand(-2, 2); });
+  const cx = Math.floor(x / cell), cy = Math.floor(y / cell), ri = region[cy * cols + cx];
+  if (ri >= 0 && ri !== undefined && PAL[ri].cat) {
+    st.happy = 2.2; st.wave = 1.6; st.ear = .5; st.pomV += 6;
+    Sound.chime(880); FX.burst(x, y, 14, 1.1);
+    say(MEOWS[meowN++ % MEOWS.length], PHOTOS[meowN % PHOTOS.length].f);
+  } else { Sound.pop(); FX.burst(x, y, 6, .8); }
+});
+
+/* ---------- loop ---------- */
+resize();
+addEventListener('resize', resize);
+let last = performance.now(), T = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .05); last = now; T += dt;
+  st.tail += dt * (st.happy > 0 ? 4.5 : 1.6);
+  st.nextBlink -= dt;
+  if (st.nextBlink < 0) { st.blink = Math.max(0, st.blink - dt * 14); if (st.blink === 0) st.nextBlink = rand(2, 4.5); }
+  else st.blink = Math.min(1, st.blink + dt * 10);
+  st.happy = Math.max(0, st.happy - dt); st.wave = Math.max(0, st.wave - dt); st.ear = Math.max(0, st.ear - dt);
+  st.pomV += (-st.pom * 40 - st.pomV * 3) * dt + Math.sin(T * 2.2) * dt * 2; st.pom += st.pomV * dt;
+  for (const b of baubles) { b.va += (-b.a * 9 - b.va * 1.2) * dt + Math.sin(T * .9 + b.i) * dt * .15; b.a += b.va * dt; }
+
+  ctx.drawImage(sky, 0, 0, W, H);
+  paintScene(T);
+  drawAscii(T);
+  drawGarland(T);
+  drawSnow(dt, T);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setTimeout(() => say('เหมียวคริสต์มาสมาแล้ว 🐱🎄 ลองแตะน้องแมว หรือแตะลูกบอลบนสายรุ้งดูสิ', PHOTOS[2].f), 900);
+
+/* ================= cozy lo-fi background: "Silent Night" (public domain) =================
+   electric piano + upright bass + soft brushes + vinyl crackle. Synthesised; follows the 🔔 toggle. */
+const Lofi = (() => {
+  const N = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
+  const fq = n => { const m = n.match(/^([A-G]#?)(\d)$/); return 440 * Math.pow(2, (N[m[1]] + (+m[2] + 1) * 12 - 69) / 12); };
+  const seq = str => str.trim().split(/\s+/).map(t => { const [n, d] = t.split(':'); return [n, +d]; });
+  const MEL = seq(`G4:1.5 A4:.5 G4:1 E4:3  G4:1.5 A4:.5 G4:1 E4:3  D5:2 D5:1 B4:3  C5:2 C5:1 G4:3
+                   A4:2 A4:1 C5:1.5 B4:.5 A4:1  G4:1.5 A4:.5 G4:1 E4:3  A4:2 A4:1 C5:1.5 B4:.5 A4:1  G4:1.5 A4:.5 G4:1 E4:3
+                   D5:2 D5:1 F5:1.5 D5:.5 B4:1  C5:3 E5:3  C5:1 G4:1 E4:1 G4:1.5 F4:.5 D4:1  C4:6`);
+  const ROOTS = 'C C C C G G C C F F C C F F C C G G C C C G C C'.split(' ');
+  const TRIAD = { C: ['C', 'E', 'G'], F: ['F', 'A', 'C'], G: ['G', 'B', 'D'] };
+  const BPM = 76, SPB = 60 / BPM;
+  let ac, mus, noise, evs = [], evIx = 0, LOOP = 0, t0 = 0, round = 0, started = false, playing = false, crackle = null;
+  function init() {
+    ac = Sound.ensure(); if (!ac) return false;
+    mus = ac.createGain(); mus.gain.value = 0;
+    const warm = ac.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 2600;   // lo-fi warmth
+    const conv = ac.createConvolver(), len = ac.sampleRate * 1.6, ir = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5); }
+    conv.buffer = ir; const wet = ac.createGain(); wet.gain.value = .22;
+    mus.connect(warm); warm.connect(ac.destination); warm.connect(conv); conv.connect(wet); wet.connect(ac.destination);
+    noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    let b = 0;
+    for (const [n, d] of MEL) { evs.push({ b, k: 'm', n, d }); b += d; }
+    LOOP = b;
+    ROOTS.forEach((r, bar) => {
+      evs.push({ b: bar * 3, k: 'chord', r });
+      evs.push({ b: bar * 3, k: 'bass', f: fq(r + '2') });
+      evs.push({ b: bar * 3 + 2, k: 'bass', f: fq(TRIAD[r][2] + '2') });
+      for (let i = 0; i < 3; i++) evs.push({ b: bar * 3 + i, k: i ? 'brush' : 'kick' });
+    });
+    evs.sort((a, c) => a.b - c.b);
+    return true;
+  }
+  // electric piano: simple FM bell-ish tone with a soft tremolo-free decay
+  function ep(t, f, d, v) {
+    const car = ac.createOscillator(), mod = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
+    car.frequency.value = f; mod.frequency.value = f; mg.gain.setValueAtTime(f * 1.4, t); mg.gain.exponentialRampToValueAtTime(f * .05, t + .6);
+    mod.connect(mg).connect(car.frequency);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .01); g.gain.exponentialRampToValueAtTime(.0005, t + Math.max(.8, d * 1.4));
+    car.connect(g).connect(mus); car.start(t); mod.start(t); car.stop(t + d * 1.5 + .2); mod.stop(t + d * 1.5 + .2);
+  }
+  function bass(t, f) {
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.2, t + .015); g.gain.exponentialRampToValueAtTime(.001, t + .9);
+    o.connect(g).connect(mus); o.start(t); o.stop(t + 1);
+  }
+  function brush(t, v, d, f) {
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noise; fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = .8;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + d * .3); g.gain.exponentialRampToValueAtTime(.0005, t + d);
+    s.connect(fl).connect(g).connect(mus); s.start(t, Math.random(), d + .05);
+  }
+  function startCrackle() {             // looping vinyl hiss + random pops
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noise; s.loop = true; fl.type = 'highpass'; fl.frequency.value = 3000; g.gain.value = .012;
+    s.connect(fl).connect(g).connect(mus); s.start(); crackle = s;
+  }
+  function tick() {
+    if (!Sound.on) { if (playing) { playing = false; mus.gain.setTargetAtTime(0, ac.currentTime, .15); } return; }
+    if (!playing) { playing = true; mus.gain.setTargetAtTime(.5, ac.currentTime, .8); t0 = ac.currentTime + .15; evIx = 0; round = 0; if (!crackle) startCrackle(); }
+    const horizon = ac.currentTime + .2;
+    for (;;) {
+      if (evIx >= evs.length) { evIx = 0; t0 += (LOOP + 3) * SPB; round++; }
+      const e = evs[evIx], t = t0 + e.b * SPB;
+      if (t > horizon) break;
+      evIx++;
+      if (t < ac.currentTime - .05) continue;
+      const swing = (e.b % 1) ? SPB * .06 : 0;                      // lazy lo-fi feel
+      if (e.k === 'm') { const oct = round % 2 ? '5' : '4'; ep(t + swing, fq(e.n.replace(/\d/, d => +d + (oct === '5' ? 1 : 0))), e.d * SPB, .1); }
+      else if (e.k === 'chord') TRIAD[e.r].forEach((n, i) => ep(t + i * .03, fq(n + '3'), 3 * SPB, .035));
+      else if (e.k === 'bass') bass(t, e.f);
+      else if (e.k === 'kick') { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(45, t + .2); g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + .25); o.connect(g).connect(mus); o.start(t); o.stop(t + .3); }
+      else brush(t, .035, .35, 2800);
+      if (Math.random() < .25) brush(t + Math.random() * SPB, .02, .02, 5000);   // vinyl pop
+    }
+  }
+  return {
+    start() {
+      if (started) { if (ac && ac.state === 'suspended' && Sound.on) ac.resume(); return; }
+      if (!Sound.on || !init()) return;
+      started = true; setInterval(tick, 50);
+      const el = document.getElementById('song');
+      const show = () => { if (el) el.textContent = ac.state === 'running' ? 'Silent Night · lo-fi' : 'แตะจอเพื่อเปิดเพลง'; };
+      setTimeout(show, 300); ac.addEventListener && ac.addEventListener('statechange', show);
+    }
+  };
+})();
+Lofi.start();
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => setTimeout(Lofi.start, 0), true));
+</script>
+</body>
+</html>

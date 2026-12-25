@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>จับแอปปู้วให้ทัน 💗</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  body{color:#ffd6ea;background:#07050d;touch-action:none}
+  .hud{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:12;display:flex;gap:10px;pointer-events:none;
+    opacity:0;transition:opacity .4s}
+  .hud.show{opacity:1}
+  .hud span{padding:8px 18px;border-radius:999px;background:rgba(40,10,40,.7);border:2px solid rgba(255,140,200,.55);font-weight:700;font-size:17px;
+    box-shadow:0 0 18px rgba(255,80,160,.35);text-shadow:0 0 8px #ff4f9a;white-space:nowrap;backdrop-filter:blur(6px)}
+  .hud .low{color:#fff;background:#f0508c;animation:pulse .5s ease-in-out infinite alternate}
+  @keyframes pulse{to{transform:scale(1.08)}}
+  .panel{position:fixed;left:50%;top:50%;z-index:14;width:min(420px,88vw);padding:30px 26px 26px;border-radius:28px;text-align:center;
+    background:rgba(28,8,32,.86);border:2px solid rgba(255,140,200,.55);backdrop-filter:blur(10px);box-shadow:0 30px 70px rgba(0,0,0,.5),0 0 50px rgba(255,80,160,.3);
+    transform:translate(-50%,-50%) scale(.85);opacity:0;pointer-events:none;transition:.5s cubic-bezier(.3,1.6,.5,1)}
+  .panel.show{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}
+  .panel h2{font-size:clamp(24px,5vw,32px);margin-bottom:8px;color:#fff;text-shadow:0 0 14px #ff4f9a}
+  .panel p{line-height:1.7;margin-bottom:18px;color:#f3c4dc}
+  .panel .score{font-size:clamp(46px,12vw,72px);font-weight:700;color:#ff7eb6;line-height:1.1;text-shadow:0 0 18px #ff4f9a}
+  .panel .best{font-size:14px;opacity:.7;margin:4px 0 12px}
+  .panel .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .panel .btn.ghost{color:#ffd6ea;background:transparent;border-color:rgba(255,160,210,.7)}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="chapter"><b>บทที่ 6</b> · จับแอปปู้วให้ทัน</div>
+<div class="hud" id="hud"><span id="time">⏱ 30</span><span id="score">💗 0</span></div>
+
+<div class="panel" id="intro">
+  <h2>จับแอปปู้วให้ทัน 💗</h2>
+  <p>แอปปู้วจะโผล่ออกมาจากหลุมดอกไม้<br>แตะให้ทันภายใน 30 วินาที<br>เจอหน้าที่มีมงกุฎ 👑 ได้ทีเดียว 3 หัวใจ!<br>ระวังระเบิด 💣 แตะโดนแล้วหัก 3 หัวใจ + เสีย 2 วินาที!</p>
+  <button class="btn" id="go">เริ่มเลย ▶</button>
+</div>
+
+<div class="panel" id="result">
+  <h2 id="rank">เก่งมาก!</h2>
+  <div class="score" id="final">0</div>
+  <div class="best" id="best"></div>
+  <p id="msg"></p>
+  <div class="row">
+    <button class="btn ghost" id="again">เล่นอีกรอบ 🔁</button>
+    <button class="btn" data-go="ferris.html">ไปต่อ 💗</button>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+setupPage();
+const $ = id => document.getElementById(id);
+const GAME_TIME = 30;
+let faces = [];
+const vids = pageVideos();                      // this page's clips of Appu (silent)
+// no repeats on the page: half the photos/clips pop out of the holes, the other half float as bubbles
+const half = n => Math.ceil(n / 2);
+loadPhotos('f').then(l => {
+  faces = l.slice(0, half(l.length)).concat(vids.slice(0, half(vids.length)));
+  l.slice(half(l.length)).forEach(im => { const i = PHOTOS.findIndex(ph => im.src.endsWith(ph.f)); addFloat({ m: im, cap: PHOTOS[i < 0 ? 0 : i].cap, f: im.src }); });
+  vids.slice(half(vids.length)).forEach((v, k) => { const j = half(vids.length) + k; addFloat({ m: v, cap: VCAPS[j % VCAPS.length], f: PHOTOS[j % PHOTOS.length].f, vid: true }); });
+});
+const say = makeBubble();
+
+/* ---- floating bubbles with Appu's photos and clips drifting up behind the field ---- */
+const floatFaces = [], floaters = [];
+const FCOL = ['#ff7eb6', '#ffd84a', '#8fe8ff', '#c48cff', '#7dffb0'];
+function addFloat(item) {
+  const i = floatFaces.push(item) - 1;
+  floaters.push({ i, x: rand(0, 1), y: rand(0, 1.1), z: rand(.55, 1.15), ph: rand(0, 6), col: FCOL[i % FCOL.length], pop: 0 });
+}
+function drawFloaters(dt, T) {
+  if (!floatFaces.length) return;
+  const base = Math.min(W, H) * .055;
+  for (const f of floaters) {
+    f.y -= dt * .035 * f.z;
+    if (f.pop > 0) f.pop = Math.max(0, f.pop - dt * 3);
+    if (f.y < -.12) { f.y = 1.12; f.x = rand(0, 1); }
+    const r = base * f.z * (1 + Math.sin(T * 2 + f.ph) * .04) * (f.pop > 0 ? 1 + (1 - f.pop) * .6 : 1);
+    f.X = (f.x + Math.sin(T * .5 + f.ph) * .02) * W; f.Y = f.y * H; f.r = r;
+    const item = floatFaces[f.i];
+    ctx.save(); ctx.translate(f.X, f.Y);
+    ctx.globalAlpha = (f.pop > 0 ? f.pop : 1) * (.55 + .45 * (f.z - .55) / .6);
+    ctx.shadowColor = f.col; ctx.shadowBlur = 18;
+    ctx.strokeStyle = f.col; ctx.lineWidth = Math.max(2, r * .09);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r * .92, 0, 7); ctx.clip();
+    if (!drawSquare(ctx, item.m, -r * .92, -r * .92, r * 1.84)) { ctx.fillStyle = 'rgba(255,170,210,.3)'; ctx.fillRect(-r, -r, r * 2, r * 2); }
+    ctx.restore();
+    // bubble shine
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.beginPath(); ctx.ellipse(-r * .4, -r * .45, r * .26, r * .12, -.7, 0, 7); ctx.fill();
+    if (item.vid) { ctx.fillStyle = '#fff'; ctx.font = `bold ${r * .38}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('▶', r * .62, r * .62); }
+    ctx.restore();
+  }
+}
+function popFloater(x, y) {
+  const f = floaters.filter(f => f.r && f.pop === 0 && Math.hypot(x - f.X, y - f.Y) < f.r * 1.1).sort((a, b) => b.z - a.z)[0];
+  if (!f) return false;
+  const item = floatFaces[f.i];
+  FX.burst(f.X, f.Y, 16, 1.3); Party.whoosh();
+  say((item.vid ? '🎬 ' : '🫧 ') + item.cap, item.f);
+  f.pop = 1;
+  setTimeout(() => { f.pop = 0; f.y = 1.12; f.x = rand(0, 1); }, 350);
+  return true;
+}
+
+const cv = $('stage');
+let ctx, W, H, holes = [], R = 50;
+/* ASCII neon: holes + field are painted into a tiny mask, each cell then becomes a glowing letter */
+const mc = document.createElement('canvas'), mg = mc.getContext('2d', { willReadFrequently: true });
+const ac = document.createElement('canvas'), ag = ac.getContext('2d');
+const gc = document.createElement('canvas'), gg = gc.getContext('2d');
+const RAMP = ' .:-=+*#%@', WORD = 'appu';
+let cell = 7, cols = 1, rows = 1, sky = null, field = null;
+let moles = [], floats = [], petals = [];
+let state = 'intro', timeLeft = GAME_TIME, score = 0, spawnT = 0, elapsed = 0;
+
+function build() {
+  ctx = fitCanvas(cv); W = innerWidth; H = innerHeight;
+  const top = 120, bottom = H - 90, fw = Math.min(W - 24, 620), fh = bottom - top;
+  const cw = fw / 3, ch = fh / 3;
+  R = Math.min(cw * .34, ch * .3);
+  holes = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++)
+    holes.push({ x: (W - fw) / 2 + cw * (c + .5), y: top + ch * (r + .5) + R * .55 });
+  cell = Math.max(6, Math.round(Math.min(W, H) / 95));
+  cols = Math.ceil(W / cell); rows = Math.ceil(H / cell);
+  mc.width = cols; mc.height = rows;
+  ac.width = Math.round(cols * cell * DPR); ac.height = Math.round(rows * cell * DPR);
+  gc.width = Math.max(1, ac.width >> 2); gc.height = Math.max(1, ac.height >> 2);
+  field = { x: (W - fw) / 2 - 14, y: top - 20, w: fw + 28, h: fh + 40 };
+  sky = document.createElement('canvas'); sky.width = W * DPR; sky.height = H * DPR;
+  const g = sky.getContext('2d'); g.scale(DPR, DPR);
+  const gr = g.createRadialGradient(W / 2, H * .55, 0, W / 2, H * .55, Math.max(W, H) * .8);
+  gr.addColorStop(0, '#2a0d2e'); gr.addColorStop(1, '#07050d');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.font = '11px monospace'; g.fillStyle = 'rgba(255,170,210,.25)';
+  for (let i = 0; i < W * H / 4200; i++) g.fillText(pick(['.', '.', '+', '*', '·']), rand(0, W), rand(0, H));
+  if (!petals.length) petals = Array.from({ length: 50 }, () => ({ x: rand(0, 1), y: rand(0, 1), v: rand(.02, .06), z: rand(.6, 1.3), ch: pick(['♥', '*', '·', '+', '✿']), ph: rand(0, 6) }));
+}
+
+/* ---------- moles ---------- */
+function spawn() {
+  const busy = new Set(moles.map(m => m.h));
+  const free = holes.map((_, i) => i).filter(i => !busy.has(i));
+  if (!free.length || !faces.length) return;
+  const k = elapsed / GAME_TIME;                          // 0 → 1, game speeds up
+  moles.push({
+    h: pick(free), t: 0, stay: 1.15 - k * .45, img: pick(faces),
+    bonus: false, bomb: false, hit: false, hitT: 0
+  });
+  const m = moles[moles.length - 1], roll = Math.random();
+  if (roll < .14 + k * .12) { m.bomb = true; m.stay *= 1.1; }     // bombs get more common later
+  else if (roll > .88) m.bonus = true;
+  if (m.bomb) Party.fuse(); else Party.popUp();
+}
+function rise(m) {                                         // 0 hidden … 1 fully up
+  if (m.hit) return Math.max(0, 1 - Math.max(0, m.hitT - .35) / .18);
+  if (m.t < .18) return m.t / .18;
+  if (m.t < .18 + m.stay) return 1;
+  return Math.max(0, 1 - (m.t - .18 - m.stay) / .18);
+}
+
+function maskHoles() {
+  const g = mg;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cols, rows);
+  g.setTransform(1 / cell, 0, 0, 1 / cell, 0, 0);
+  // the flower field
+  const fg = g.createLinearGradient(0, field.y, 0, field.y + field.h);
+  fg.addColorStop(0, '#4a1a52'); fg.addColorStop(1, '#6a2060');
+  g.fillStyle = fg; roundRect(g, field.x, field.y, field.w, field.h, 28); g.fill();
+  g.strokeStyle = '#ff8fc0'; g.lineWidth = cell * 1.1; roundRect(g, field.x, field.y, field.w, field.h, 28); g.stroke();
+  for (const h of holes) {
+    const rx = R * 1.15, ry = R * .4;
+    // mound
+    g.fillStyle = '#ff9cc8';
+    g.beginPath(); g.ellipse(h.x, h.y + ry * .25, rx * 1.3, ry * 1.6, 0, 0, 7); g.fill();
+    // dark opening
+    g.fillStyle = '#1a0518';
+    g.beginPath(); g.ellipse(h.x, h.y, rx, ry, 0, 0, 7); g.fill();
+    g.strokeStyle = '#ffe2f0'; g.lineWidth = cell;
+    g.beginPath(); g.ellipse(h.x, h.y, rx, ry, 0, 0, 7); g.stroke();
+    // flowers on the front rim
+    for (let i = 0; i < 5; i++) {
+      const an = Math.PI * (.12 + i * .19), fx = h.x - Math.cos(an) * rx * 1.12, fy = h.y + Math.sin(an) * ry * 1.5;
+      g.fillStyle = ['#ffffff', '#ff5fa2', '#ffe36b', '#8fe8ff', '#c48cff'][i];
+      g.beginPath(); g.arc(fx, fy, Math.max(cell * .9, R * .11), 0, 7); g.fill();
+    }
+  }
+}
+function drawAscii() {
+  maskHoles();
+  const d = mg.getImageData(0, 0, cols, rows).data, tw = Math.floor(T * 2);
+  ag.setTransform(DPR, 0, 0, DPR, 0, 0); ag.clearRect(0, 0, cols * cell, rows * cell);
+  ag.font = `bold ${cell * 1.18}px ui-monospace,'Cascadia Mono',Consolas,monospace`;
+  ag.textAlign = 'center'; ag.textBaseline = 'middle';
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const o = (y * cols + x) * 4, a = d[o + 3];
+    if (a < 45) continue;
+    const r = d[o], gC = d[o + 1], b = d[o + 2], lum = (r * .3 + gC * .55 + b * .15) / 255;
+    if (lum < .06) continue;                       // keep the hole openings dark
+    let ch = lum > .62 ? WORD[(x + y * 2) % 4] : RAMP[Math.min(9, 1 + Math.floor(lum * 9))];
+    if (((x * 7 + y * 13 + tw) % 89) === 0) ch = '✦';
+    ag.globalAlpha = Math.min(1, a / 200);
+    ag.fillStyle = `rgb(${Math.min(255, r * 1.25) | 0},${Math.min(255, gC * 1.25) | 0},${Math.min(255, b * 1.25) | 0})`;
+    ag.fillText(ch, x * cell + cell / 2, y * cell + cell / 2);
+  }
+  ag.globalAlpha = 1;
+  gg.clearRect(0, 0, gc.width, gc.height); gg.drawImage(ac, 0, 0, gc.width, gc.height);
+  const w = cols * cell, h = rows * cell;
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .85;
+  ctx.drawImage(gc, -cell, -cell, w + cell * 2, h + cell * 2);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(ac, 0, 0, w, h);
+}
+function drawMole(m) {
+  const h = holes[m.h], k = rise(m), r = R * .82;
+  if (k <= 0) return;
+  const cx = h.x, cy = h.y + r * 1.2 - k * r * 2.05;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(h.x - R * 2, h.y - R * 4, R * 4, R * 4);          // everything above the hole line
+  ctx.ellipse(h.x, h.y, R * 1.15, R * .4, 0, 0, 7);         // plus the hole opening
+  ctx.clip();
+  ctx.translate(cx, cy);
+  if (m.hit) ctx.rotate(Math.sin(m.hitT * 30) * .12 * Math.max(0, 1 - m.hitT * 2));
+  if (m.bomb) { drawBomb(r, m); ctx.restore(); return; }
+  ctx.shadowColor = m.bonus ? '#ffd36b' : '#ff4f9a'; ctx.shadowBlur = m.bonus ? 30 : 20;
+  ctx.fillStyle = m.bonus ? '#ffd36b' : '#ff7eb6';
+  ctx.beginPath(); ctx.arc(0, 0, r * 1.04, 0, 7); ctx.fill();
+  ctx.shadowBlur = 0; ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r * .88, 0, 7); ctx.clip();
+  if (!drawSquare(ctx, m.img, -r * .88, -r * .88, r * 1.76)) { ctx.fillStyle = '#ffd6e6'; ctx.fillRect(-r, -r, r * 2, r * 2); }
+  if (m.hit) { ctx.fillStyle = 'rgba(255,126,171,.35)'; ctx.fillRect(-r, -r, r * 2, r * 2); }
+  ctx.restore();
+  if (m.bonus) {
+    ctx.font = `${r * .7}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('👑', 0, -r * 1.02);
+  }
+  if (m.hit) {                                              // blush hearts
+    ctx.fillStyle = '#ff4d8d';
+    for (const s of [-1, 1]) { heartPath(ctx, s * r * .95, -r * .55 - m.hitT * r * .6, r * .32); ctx.fill(); }
+  }
+  ctx.restore();
+}
+
+function drawBomb(r, m) {
+  const shake = Math.sin(T * 40) * r * .03;
+  ctx.translate(shake, 0);
+  // red warning halo
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = .55 + .25 * Math.sin(T * 10);
+  ctx.drawImage(redGlow, -r * 1.9, -r * 1.9, r * 3.8, r * 3.8);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  // body
+  ctx.shadowColor = '#ff3b3b'; ctx.shadowBlur = 22;
+  const bg = ctx.createRadialGradient(-r * .3, -r * .3, r * .1, 0, 0, r * .9);
+  bg.addColorStop(0, '#5a4a66'); bg.addColorStop(1, '#120a16');
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(0, r * .05, r * .82, 0, 7); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#ff5f6d'; ctx.lineWidth = Math.max(2, r * .06);
+  ctx.beginPath(); ctx.arc(0, r * .05, r * .82, 0, 7); ctx.stroke();
+  // ASCII skull face
+  ctx.fillStyle = '#ffd0d6'; ctx.shadowColor = '#ff3b55'; ctx.shadowBlur = 10;
+  ctx.font = `bold ${r * .42}px ui-monospace,Consolas,monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('x_x', 0, r * .12);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-r * .32, -r * .3, r * .2, r * .1, -.7, 0, 7); ctx.fill();
+  // cap + fuse + spark
+  ctx.fillStyle = '#6b5a78'; ctx.fillRect(-r * .16, -r * .9, r * .32, r * .2);
+  ctx.strokeStyle = '#e8c79a'; ctx.lineWidth = Math.max(2, r * .07); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -r * .9); ctx.quadraticCurveTo(r * .15, -r * 1.25, r * .45, -r * 1.18); ctx.stroke();
+  const ss = r * (.7 + Math.random() * .35);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(sparkGlow, r * .45 - ss / 2, -r * 1.18 - ss / 2, ss, ss);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#fff6c8'; ctx.font = `bold ${r * .3}px monospace`;
+  ctx.fillText(pick(['*', '+', '✦', '·']), r * .45 + rand(-3, 3), -r * 1.18 + rand(-3, 3));
+}
+
+/* ---------- explosions ---------- */
+const redGlow = makeGlow('rgba(255,60,60,1)', 96), sparkGlow = makeGlow('rgba(255,200,90,1)', 64);
+let shakeT = 0, flashT = 0;
+const booms = [];
+function explode(x, y) {
+  shakeT = .45; flashT = .35;
+  for (let i = 0; i < 70; i++) {
+    const a = rand(0, Math.PI * 2), v = rand(80, 520);
+    booms.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, t: 0, life: rand(.5, 1.1),
+      ch: pick(['@', '#', '%', '*', '+', 'x', 'B', 'O', 'M', '✦']), col: pick(['#ffef9a', '#ffb14a', '#ff5f3b', '#ff3b8a', '#ffffff']), s: rand(.8, 1.6) });
+  }
+  booms.push({ x, y: y - R * .3, vx: 0, vy: -40, t: 0, life: 1.1, ch: 'BOOM!', col: '#ffd24a', s: 2.6, word: true });
+  boomSound();
+  if (navigator.vibrate) navigator.vibrate(120);
+}
+function boomSound() {
+  const ac = Sound.ensure(); if (!ac) return;
+  const len = ac.sampleRate * .6, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = buf; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = .5;
+  src.connect(f).connect(g).connect(ac.destination); src.start();
+}
+function drawBooms(dt) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = booms.length - 1; i >= 0; i--) {
+    const b = booms[i]; b.t += dt;
+    if (b.t > b.life) { booms.splice(i, 1); continue; }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - dt * 2.5; b.vy = b.vy * (1 - dt * 2.5) + 200 * dt;
+    const k = 1 - b.t / b.life;
+    ctx.globalAlpha = k;
+    ctx.fillStyle = b.col; ctx.shadowColor = b.col; ctx.shadowBlur = 14;
+    ctx.font = `bold ${cell * 1.6 * b.s * (b.word ? 1 + b.t : 1)}px ui-monospace,Consolas,monospace`;
+    ctx.fillText(b.ch, b.x, b.y);
+  }
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (flashT > 0) {
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = flashT * 1.2;
+    ctx.fillStyle = '#ff5a2a'; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+function hitAt(x, y) {
+  let best = null, bd = 1e9;
+  for (const m of moles) {
+    if (m.hit || rise(m) < .35) continue;
+    const h = holes[m.h], cy = h.y + R * .82 * 1.2 - rise(m) * R * .82 * 2.05;
+    const d = Math.hypot(x - h.x, y - cy);
+    if (d < R * .95 && d < bd) { bd = d; best = m; }
+  }
+  return best;
+}
+
+/* ---------- game flow ---------- */
+const hud = $('hud'), timeEl = $('time'), scoreEl = $('score');
+function startGame() {
+  $('intro').classList.remove('show'); $('result').classList.remove('show');
+  moles = []; floats = []; score = 0; timeLeft = GAME_TIME; elapsed = 0; spawnT = .4;
+  scoreEl.textContent = '💗 0'; timeEl.textContent = '⏱ ' + GAME_TIME; timeEl.classList.remove('low');
+  hud.classList.add('show');
+  state = 'play';
+  Party.start(); Party.go();
+}
+function endGame() {
+  state = 'end';
+  hud.classList.remove('show');
+  const best = Math.max(score, +(localStorage.getItem('appu-whack-best') || 0));
+  localStorage.setItem('appu-whack-best', best);
+  const [rank, msg] =
+    score >= 30 ? ['แชมป์! 🏆', 'แอปปู้วโดนจับหมดใจแล้ว ยอมแพ้เลย 💗'] :
+    score >= 20 ? ['ไวสุด ๆ ✨', 'แอปปู้วแทบหนีไม่ทันเลย น่ารักจัง 🥺'] :
+    score >= 10 ? ['เก่งมาก! 😆', 'แต่แอปปู้วยังแอบหนีได้บ้างนะ ลองอีกรอบไหม 😛'] :
+                  ['แอปปู้วไวมาก 😝', 'จับแทบไม่ทันเลย ลองใหม่อีกทีนะ ✌️'];
+  $('rank').textContent = rank; $('final').textContent = '💗 ' + score;
+  $('best').textContent = 'สถิติสูงสุด ' + best + ' หัวใจ'; $('msg').textContent = msg;
+  setTimeout(() => { $('result').classList.add('show'); Party.end(score >= 10); FX.burst(W / 2, H / 2, 40, 2.4); }, 500);
+}
+$('go').addEventListener('click', e => { e.stopPropagation(); startGame(); });
+$('again').addEventListener('click', e => { e.stopPropagation(); startGame(); });
+
+addEventListener('pointerdown', e => {
+  if (e.target.closest('button') || e.target.closest('.panel')) return;
+  const inField = field && e.clientX > field.x && e.clientX < field.x + field.w && e.clientY > field.y && e.clientY < field.y + field.h;
+  if (!inField && popFloater(e.clientX, e.clientY)) return;
+  if (state !== 'play') return;
+  const m = hitAt(e.clientX, e.clientY);
+  if (!m) { FX.burst(e.clientX, e.clientY, 5, .6); if (state === 'play') Party.whoosh(); return; }
+  m.hit = true; m.hitT = 0;
+  if (m.bomb) {
+    m.hitT = .5;                                        // vanish right away
+    score = Math.max(0, score - 3); scoreEl.textContent = '💗 ' + score;
+    timeLeft = Math.max(0, timeLeft - 2);
+    floats.push({ x: e.clientX, y: e.clientY - R * .9, t: 0, text: '-3 💔  -2s', bad: true });
+    explode(e.clientX, e.clientY);
+    return;
+  }
+  const pts = m.bonus ? 3 : 1;
+  score += pts; scoreEl.textContent = '💗 ' + score;
+  floats.push({ x: e.clientX, y: e.clientY - R * .4, t: 0, text: '+' + pts + (m.bonus ? ' 👑' : ' 💗') });
+  FX.burst(e.clientX, e.clientY, m.bonus ? 26 : 12, m.bonus ? 1.8 : 1.1);
+  if (m.bonus) Party.bonus(); else Party.hit();
+});
+
+/* ---------- loop ---------- */
+let t0 = performance.now(), T = 0, lastSec = -1;
+function frame(now) {
+  const dt = Math.min((now - t0) / 1000, .05); t0 = now; T += dt;
+
+  Party.setPace(state === 'play' ? elapsed / GAME_TIME : 0, state === 'play');
+  if (state === 'play') {
+    timeLeft -= dt; elapsed += dt;
+    const s = Math.max(0, Math.ceil(timeLeft));
+    timeEl.textContent = '⏱ ' + s;
+    timeEl.classList.toggle('low', timeLeft <= 5);
+    if (s !== lastSec) { lastSec = s; if (s <= 5 && s > 0) Party.clock(s === 1); }
+    spawnT -= dt;
+    if (spawnT <= 0) {
+      spawn();
+      if (elapsed > 10 && Math.random() < .3) spawn();      // doubles later on
+      spawnT = .85 - (elapsed / GAME_TIME) * .4;
+    }
+    if (timeLeft <= 0) { moles.forEach(m => { if (!m.hit) m.t = Math.max(m.t, .18 + m.stay); }); endGame(); }
+  }
+  for (const m of moles) { m.t += dt; if (m.hit) m.hitT += dt; }
+  moles = moles.filter(m => m.hit ? m.hitT < .55 : m.t < .36 + m.stay);
+
+  // background
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  shakeT = Math.max(0, shakeT - dt); flashT = Math.max(0, flashT - dt);
+  ctx.save();
+  if (shakeT > 0) { const a = shakeT * 28; ctx.translate(rand(-a, a), rand(-a, a)); }
+  ctx.drawImage(sky, -20, -20, W + 40, H + 40);
+  // drifting ASCII hearts & sparkles
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of petals) {
+    p.y += p.v * p.z * dt; if (p.y > 1.03) { p.y = -.03; p.x = rand(0, 1); }
+    ctx.globalAlpha = .25 + .35 * (p.z - .6);
+    ctx.font = `${cell * 1.6 * p.z}px ui-monospace,monospace`;
+    ctx.fillStyle = '#ff9cc8';
+    ctx.fillText(p.ch, (p.x + Math.sin(T * .6 + p.ph) * .01) * W, p.y * H);
+  }
+  ctx.globalAlpha = 1;
+
+  drawFloaters(dt, T);
+  // solid backing so bubbles pass behind the flower field
+  ctx.fillStyle = '#1a0820'; roundRect(ctx, field.x, field.y, field.w, field.h, 28); ctx.fill();
+  drawAscii();
+  for (const m of moles) drawMole(m);
+
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i]; f.t += dt;
+    if (f.t > 1) { floats.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - f.t;
+    ctx.font = `700 ${R * .45}px Mali, "Segoe UI Emoji", sans-serif`;
+    ctx.fillStyle = f.bad ? '#ffd0d0' : '#fff'; ctx.shadowColor = f.bad ? '#ff3b3b' : '#ff4f9a'; ctx.shadowBlur = 16;
+    ctx.fillText(f.text, f.x, f.y - f.t * 50); ctx.shadowBlur = 0;
+  }
+  ctx.globalAlpha = 1;
+  drawBooms(dt);
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { clearTimeout(window._rs); window._rs = setTimeout(build, 200); });
+build();
+requestAnimationFrame(frame);
+setTimeout(() => $('intro').classList.add('show'), 700);
+
+/* ================= garden-party audio: own SFX + bouncy marimba music =================
+   (different instruments and tune from the claw machine). Synthesised; follows the 🔔 toggle. */
+const Party = (() => {
+  let ac = null, sfx, mus, noise, started = false, playing = false;
+  let evs = [], evIx = 0, LOOP = 0, cb = 0, ct = 0, tempo = 1, vol = .26;
+  const N = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
+  const fq = n => { const m = n.match(/^([A-G]#?)(\d)$/); return 440 * Math.pow(2, (N[m[1]] + (+m[2] + 1) * 12 - 69) / 12); };
+  const seq = str => str.trim().split(/\s+/).map(t => { const [n, d] = t.split(':'); return [n, +d]; });
+  const BPM = 112;
+  const LEAD = seq(`G5:.5 G5:.25 G5:.25 E5:.5 C5:.5 D5:.5 E5:.5 G5:1   A5:.5 A5:.25 A5:.25 G5:.5 E5:.5 F5:.5 D5:.5 E5:1
+                    G5:.5 G5:.25 G5:.25 E5:.5 C5:.5 D5:.5 E5:.5 C6:1   B5:.5 A5:.5 G5:.5 F5:.5 E5:.5 D5:.5 C5:1
+                    E5:.5 G5:.5 C6:.5 G5:.5 A5:.5 F5:.5 D5:1           F5:.5 A5:.5 D6:.5 A5:.5 B5:.5 G5:.5 E5:1
+                    C6:.5 B5:.5 A5:.5 G5:.5 F5:.5 E5:.5 D5:.5 G5:.5    C5:1 G4:.5 C5:.5 C5:2`);
+  const ROOTS = ['C3', 'F2', 'C3', 'G2', 'A2', 'D3', 'G2', 'C3'];
+  function init() {
+    ac = Sound.ensure(); if (!ac) return false;
+    sfx = ac.createGain(); sfx.gain.value = .9; sfx.connect(ac.destination);
+    mus = ac.createGain(); mus.gain.value = 0; mus.connect(ac.destination);
+    noise = ac.createBuffer(1, ac.sampleRate * .5, ac.sampleRate);
+    const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    let b = 0; evs = [];
+    for (const [n, d2] of LEAD) { if (n !== 'R') evs.push({ b, k: 'm', f: fq(n) }); b += d2; }
+    LOOP = b;
+    ROOTS.forEach((r, bar) => { for (let i = 0; i < 4; i++) evs.push({ b: bar * 4 + i, k: i % 2 ? 'pah' : 'oom', f: fq(r) }); });
+    for (let x = 0; x < LOOP; x += .5) evs.push({ b: x, k: x % 1 ? 'shk' : (x % 2 ? 'clap' : 'tom') });
+    evs.sort((a, c) => a.b - c.b);
+    return true;
+  }
+  // marimba: sine + quick upper partial, short wooden decay
+  function marimba(t, f, v = .14, dest = mus) {
+    [[1, v], [4, v * .25], [10, v * .06]].forEach(([m, a]) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f * m;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + .004); g.gain.exponentialRampToValueAtTime(.0005, t + (m === 1 ? .45 : .12));
+      o.connect(g).connect(dest); o.start(t); o.stop(t + .5);
+    });
+  }
+  function tone(t, f, d, type, v, dest, to) {
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .006); g.gain.exponentialRampToValueAtTime(.0005, t + d);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + d + .02);
+  }
+  function hiss(t, d, v, type, f, dest, q = 1) {
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noise; fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0005, t + d);
+    s.connect(fl).connect(g).connect(dest); s.start(t, Math.random() * .3, d + .02);
+  }
+  function tick() {
+    if (!Sound.on) { if (playing) { playing = false; mus.gain.setTargetAtTime(0, ac.currentTime, .1); } return; }
+    if (!playing) { playing = true; mus.gain.setTargetAtTime(vol, ac.currentTime, .5); cb = 0; ct = ac.currentTime + .1; evIx = 0; }
+    const horizon = ac.currentTime + .15, spb = 60 / (BPM * tempo);
+    for (;;) {
+      if (evIx >= evs.length) { evIx = 0; cb -= LOOP; }
+      const e = evs[evIx], t = ct + (e.b - cb) * spb;
+      if (t > horizon) break;
+      evIx++; cb = e.b; ct = t;
+      if (t < ac.currentTime - .05) continue;
+      if (e.k === 'm') marimba(t, e.f);
+      else if (e.k === 'oom') tone(t, e.f, .3, 'sine', .22, mus);
+      else if (e.k === 'pah') { marimba(t, e.f * 2, .06); marimba(t, e.f * 3, .05); }
+      else if (e.k === 'tom') tone(t, 220, .16, 'sine', .14, mus, 110);
+      else if (e.k === 'clap') { hiss(t, .1, .14, 'bandpass', 1200, mus, 2); hiss(t + .012, .08, .1, 'bandpass', 1400, mus, 2); }
+      else hiss(t, .05, .045, 'bandpass', 5000, mus, 3);        // shaker
+    }
+  }
+  const ok = () => ac && Sound.on;
+  return {
+    start() {
+      if (started) { if (ac && ac.state === 'suspended' && Sound.on) ac.resume(); return; }
+      if (!Sound.on || !init()) return;
+      started = true; setInterval(tick, 40);
+    },
+    setPace(k, playingGame) {             // music speeds up with the game and is louder while playing
+      tempo = 1 + k * .35;
+      const v = playingGame ? .3 : .2;
+      if (ac && playing && Math.abs(v - vol) > .01) { vol = v; mus.gain.setTargetAtTime(vol, ac.currentTime, .3); }
+    },
+    popUp() { if (ok()) { const t = ac.currentTime; tone(t, 260, .14, 'triangle', .07, sfx, 620); } },               // boing out of the hole
+    fuse() { if (ok()) hiss(ac.currentTime, .5, .06, 'highpass', 4000, sfx); },
+    hit() { if (!ok()) return; const t = ac.currentTime; tone(t, 180, .09, 'sine', .32, sfx, 60); hiss(t, .05, .25, 'lowpass', 900, sfx);  // bonk
+            tone(t + .05, 1200, .14, 'sine', .08, sfx, 1800); },                                                         // + squeak
+    bonus() { if (!ok()) return; const t = ac.currentTime; this.hit(); ['E6', 'G6', 'C7', 'E7'].forEach((n, i) => marimba(t + .06 + i * .06, fq(n), .12, sfx)); },
+    whoosh() { if (ok()) hiss(ac.currentTime, .16, .07, 'bandpass', 700, sfx, .7); },
+    clock(final) { if (ok()) { const t = ac.currentTime; marimba(t, final ? 1760 : 1320, .1, sfx); tone(t, final ? 880 : 660, .06, 'square', .03, sfx); } },
+    go() { if (!ok()) return; const t = ac.currentTime; ['C5', 'E5', 'G5'].forEach((n, i) => marimba(t + i * .12, fq(n), .16, sfx)); marimba(t + .4, fq('C6'), .2, sfx); },
+    end(good) {
+      if (!ok()) return; const t = ac.currentTime;
+      mus.gain.cancelScheduledValues(t); mus.gain.setTargetAtTime(.05, t, .05); mus.gain.setTargetAtTime(vol, t + 2.4, .5);
+      const line = good ? ['C5', 'E5', 'G5', 'C6', 'G5', 'C6', 'E6'] : ['G5', 'E5', 'C5', 'D5', 'C5'];
+      line.forEach((n, i) => marimba(t + i * .13, fq(n), .18, sfx));
+      if (good) for (let i = 0; i < 8; i++) hiss(t + .9 + i * .05, .06, .06, 'highpass', 6000, sfx);
+    }
+  };
+})();
+Party.start();
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => setTimeout(Party.start, 0), true));
+</script>
+</body>
+</html>

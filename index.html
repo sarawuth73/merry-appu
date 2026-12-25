@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>แอปปู้ว 🎀</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .title-space{height:clamp(150px,34vh,320px)}
+  .ui{gap:14px}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="chapter"><b>บทที่ 1</b> · ยินดีต้อนรับ</div>
+
+<div class="ui">
+  <p class="kicker fade-up d1 pass">ยินดีต้อนรับเข้าสู่โลกเล็ก ๆ ของ</p>
+  <div class="title-space pass"></div>
+  <p class="lead fade-up d3 pass">ที่นี่ทำไว้ให้คนคนเดียวเท่านั้น<br>ลองเอานิ้วไปเขี่ยชื่อดูสิ ✨</p>
+  <div class="fade-up d4" style="margin-top:10px">
+    <button class="btn" data-go="garden.html">เข้าไปเลย 🌸</button>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+setupPage();
+
+const cv = document.getElementById('stage');
+let ctx, W, H;
+const NAME = 'แอปปู้ว';
+
+const glows = [
+  makeGlow('rgba(255,120,180,1)'),
+  makeGlow('rgba(255,170,210,1)'),
+  makeGlow('rgba(255,90,150,1)'),
+  makeGlow('rgba(255,210,230,1)')
+];
+const bokehGlow = makeGlow('rgba(255,120,190,1)', 128);
+
+let particles = [];
+let bokeh = [];
+const mouse = { x: -9999, y: -9999, down: false };
+
+function sampleText() {
+  const off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  const g = off.getContext('2d');
+  const size = Math.min(W * 0.21, H * 0.26, 190);
+  g.font = `700 ${size}px Mali, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#fff';
+  g.fillText(NAME, W / 2, H * 0.47);
+  const data = g.getImageData(0, 0, W, H).data;
+  const step = Math.max(3, Math.round(size / 30));
+  const pts = [];
+  for (let y = 0; y < H; y += step)
+    for (let x = 0; x < W; x += step)
+      if (data[(y * W + x) * 4 + 3] > 128) pts.push([x, y]);
+  return pts;
+}
+
+function build() {
+  ctx = fitCanvas(cv); W = innerWidth; H = innerHeight;
+  const pts = sampleText();
+  const old = particles;
+  particles = pts.map((p, i) => {
+    const o = old[i];
+    return {
+      x: o ? o.x : rand(0, W), y: o ? o.y : (Math.random() < .5 ? rand(-200, -20) : rand(H + 20, H + 200)),
+      vx: 0, vy: 0, tx: p[0], ty: p[1],
+      s: rand(5, 11), sprite: pick(glows), ph: rand(0, 6.28),
+      ease: rand(0.025, 0.06)
+    };
+  });
+  bokeh = Array.from({ length: Math.round(W * H / 40000) + 12 }, () => ({
+    x: rand(0, W), y: rand(0, H), r: rand(30, 140), vx: rand(-8, 8), vy: rand(-12, -3), a: rand(.06, .22), ph: rand(0, 6)
+  }));
+}
+
+// orbiting little hearts
+const orbiters = Array.from({ length: 14 }, (_, i) => ({ a: i / 14 * Math.PI * 2, r: rand(0.9, 1.15), s: rand(8, 16), sp: rand(.15, .3) }));
+
+let t0 = performance.now(), T = 0;
+function frame(now) {
+  const dt = Math.min((now - t0) / 1000, .05); t0 = now; T += dt;
+
+  // background gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#1e0820');
+  bg.addColorStop(0.55, '#5a1747');
+  bg.addColorStop(1, '#b3376f');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // bokeh
+  ctx.globalCompositeOperation = 'lighter';
+  for (const b of bokeh) {
+    b.x += b.vx * dt; b.y += b.vy * dt; b.ph += dt;
+    if (b.y < -b.r) { b.y = H + b.r; b.x = rand(0, W); }
+    if (b.x < -b.r) b.x = W + b.r; if (b.x > W + b.r) b.x = -b.r;
+    ctx.globalAlpha = b.a * (0.7 + 0.3 * Math.sin(b.ph));
+    ctx.drawImage(bokehGlow, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'lighter';
+
+  // name particles
+  for (const p of particles) {
+    const dx = p.x - mouse.x, dy = p.y - mouse.y;
+    const d2 = dx * dx + dy * dy, R = mouse.down ? 140 : 90;
+    if (d2 < R * R) {
+      const d = Math.sqrt(d2) || 1, f = (R - d) / R * (mouse.down ? 9 : 5);
+      p.vx += dx / d * f; p.vy += dy / d * f;
+    }
+    p.vx += (p.tx - p.x) * p.ease; p.vy += (p.ty - p.y) * p.ease;
+    p.vx *= 0.86; p.vy *= 0.86;
+    p.x += p.vx; p.y += p.vy;
+    p.ph += dt * 3;
+    const s = p.s * (0.8 + 0.25 * Math.sin(p.ph));
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(p.sprite, p.x - s / 2, p.y - s / 2, s, s);
+  }
+
+  // orbiting hearts around the name
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  const rx = Math.min(W * 0.42, 430), ry = Math.min(H * 0.2, 170);
+  for (const o of orbiters) {
+    o.a += o.sp * dt;
+    const x = W / 2 + Math.cos(o.a) * rx * o.r;
+    const y = H * 0.47 + Math.sin(o.a) * ry * o.r;
+    const front = Math.sin(o.a) > 0;
+    ctx.globalAlpha = front ? 0.95 : 0.35;
+    ctx.fillStyle = front ? '#ffb3cf' : '#ff7eab';
+    const sc = front ? 1 : 0.7;
+    heartPath(ctx, x, y, o.s * sc);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  requestAnimationFrame(frame);
+}
+
+addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener('pointerdown', e => {
+  mouse.x = e.clientX; mouse.y = e.clientY; mouse.down = true;
+  if (!e.target.closest('button')) {
+    FX.burst(e.clientX, e.clientY, 14, 1.2); Sound.pop();
+  }
+});
+addEventListener('pointerup', () => { mouse.down = false; setTimeout(() => { if (!mouse.down) { mouse.x = mouse.y = -9999; } }, 600); });
+addEventListener('pointerleave', () => { mouse.x = mouse.y = -9999; });
+addEventListener('resize', () => { clearTimeout(window._rs); window._rs = setTimeout(build, 200); });
+
+const ready = document.fonts ? Promise.race([document.fonts.load('700 120px Mali'), new Promise(r => setTimeout(r, 2500))]) : Promise.resolve();
+ready.then(() => { build(); requestAnimationFrame(frame); });
+</script>
+</body>
+</html>
